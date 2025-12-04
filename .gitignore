@@ -1,0 +1,65 @@
+# ===============================
+# Node / Next.js
+# ===============================
+node_modules/
+.next/
+out/
+build/
+dist/
+.cache/
+.turbo/
+.vercel/
+*.log
+
+# ===============================
+# Environment and config
+# ===============================
+.env
+.env.*
+*.tsbuildinfo
+next-env.d.ts
+
+# ===============================
+# Python Machine Learning files
+# ===============================
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.so
+*.dll
+*.lib
+*.bin
+*.whl
+
+# Python virtual environments
+venv/
+env/
+myenv/
+.venv/
+
+# ML models (VERY LARGE files)
+*.h5
+*.ckpt
+*.pt
+*.pth
+*.onnx
+*.savedmodel
+*.tflite
+
+# ML dataset dumps
+*.zip
+*.tar.gz
+*.7z
+
+# Jupyter and notebooks
+.ipynb_checkpoints/
+*.ipynb
+
+# ===============================
+# OS and editor files
+# ===============================
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
