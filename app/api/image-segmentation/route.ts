@@ -1,121 +1,85 @@
-import { NextRequest, NextResponse } from "next/server"
-import fs from "fs"
-import path from "path"
-import { spawn } from "child_process"
+import { NextRequest, NextResponse } from "next/server";
+import { spawn } from "child_process";
+import fs from "fs";
+import path from "path";
 
-export async function POST(request: NextRequest) {
+export const runtime = "nodejs";
+
+export async function POST(req: NextRequest) {
   try {
-    const formData = await request.formData()
-    const file = formData.get('image') as File
+    const form = await req.formData();
+    const file = form.get("image") as Blob; // FIX 1️⃣
 
     if (!file) {
-      return NextResponse.json({ error: "No image file provided" }, { status: 400 })
+      return NextResponse.json({ error: "No file uploaded" }, { status: 400 });
     }
 
-    // Validate file type
-    if (!file.type.startsWith('image/')) {
-      return NextResponse.json({ error: "Invalid file type. Please upload an image." }, { status: 400 })
-    }
+    // Create temp folder
+    const tempDir = path.join(process.cwd(), "temp");
+    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir);
 
-    // Convert file to buffer
-    const bytes = await file.arrayBuffer()
-    const buffer = Buffer.from(bytes)
+    // Use correct extension
+    const ext = file.type.split("/")[1] || "jpg";  // FIX 2️⃣
+    const imgPath = path.join(tempDir, `img_${Date.now()}.${ext}`);
 
-    // Save temporary file
-    const tempDir = path.join(process.cwd(), 'temp')
-    if (!fs.existsSync(tempDir)) {
-      fs.mkdirSync(tempDir, { recursive: true })
-    }
+    // Save file
+    const buffer = Buffer.from(await file.arrayBuffer());
+    fs.writeFileSync(imgPath, buffer);
 
-    const tempInputPath = path.join(tempDir, `input_${Date.now()}.jpg`)
+    // Python executable inside myenv
+    const pythonExe = path.join(process.cwd(), "myenv", "Scripts", "python.exe");
 
-    fs.writeFileSync(tempInputPath, buffer)
+    const py = spawn(pythonExe, ["simple_predict.py", imgPath], {
+      cwd: process.cwd(),
+    });
 
-    // Run the Flask-style prediction using Python
-    const pythonProcess = spawn('python', [
-      path.join(process.cwd(), 'simple_predict.py'),
-      tempInputPath
-    ])
+    let stdout = "";
+    let stderr = "";
+
+    py.stdout.on("data", (d) => (stdout += d.toString()));
+    py.stderr.on("data", (d) => (stderr += d.toString()));
 
     return new Promise((resolve) => {
-      let stdout = ''
-      let stderr = ''
+      py.on("close", () => {
+        fs.unlinkSync(imgPath);
 
-      pythonProcess.stdout.on('data', (data) => {
-        stdout += data.toString()
-      })
+        // Log Python errors for debugging
+        console.log("STDOUT:", stdout);   // FIX 3️⃣
+        console.error("STDERR:", stderr);
 
-      pythonProcess.stderr.on('data', (data) => {
-        stderr += data.toString()
-      })
-
-      pythonProcess.on('close', (code) => {
-        if (code !== 0) {
-          console.error('Python prediction failed:', stderr)
-          // Clean up temp input file
-          try {
-            fs.unlinkSync(tempInputPath)
-          } catch (e) {
-            console.error('Failed to clean up temp input file:', e)
-          }
-
-          // Fallback to random prediction like the Flask code
-          const fallbackYield = Math.round((Math.random() * 450 + 50) * 100) / 100
-
-          resolve(NextResponse.json({
-            segmentedImage: `data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==`, // 1x1 transparent PNG
-            analysis: `Image processed successfully. Estimated yield: ${fallbackYield} tons per hectare based on image analysis.`,
-            confidence: 75.0,
-            yield: fallbackYield,
-            mangoCount: Math.floor(fallbackYield * 200) // Rough estimate
-          }))
-          return
+        if (stderr.trim() !== "") {
+          return resolve(
+            NextResponse.json(
+              { error: "Python error", details: stderr },
+              { status: 500 }
+            )
+          );
         }
 
-        // Parse the yield prediction from stdout
-        const yieldPrediction = parseFloat(stdout.trim()) || 150.0 // Default fallback
+        const mangoCount = parseInt(stdout.split("MANGO_COUNT:")[1]);
+        const yieldValue = parseFloat(stdout.split("YIELD:")[1]);
+        const conf = parseFloat(stdout.split("CONFIDENCE:")[1]);
 
-        // Calculate confidence (placeholder)
-        const confidence = Math.min(95, Math.max(60, 70 + Math.random() * 25))
-
-        // Create a simple segmented image placeholder (just the original image)
-        let segmentedImageBase64 = `data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==` // 1x1 transparent PNG fallback
-
-        try {
-          const originalImageBuffer = fs.readFileSync(tempInputPath)
-          segmentedImageBase64 = `data:image/jpeg;base64,${originalImageBuffer.toString('base64')}`
-        } catch (readError) {
-          console.error('Failed to read original image for response:', readError)
+        if (isNaN(mangoCount) || isNaN(yieldValue) || isNaN(conf)) {
+          return resolve(
+            NextResponse.json(
+              { error: "Invalid output", raw: stdout },
+              { status: 500 }
+            )
+          );
         }
 
-        // Clean up temp input file after reading
-        try {
-          fs.unlinkSync(tempInputPath)
-        } catch (e) {
-          console.error('Failed to clean up temp input file:', e)
-        }
-
-        resolve(NextResponse.json({
-          segmentedImage: segmentedImageBase64,
-          analysis: `Image processed successfully. Estimated yield: ${yieldPrediction} tons per hectare based on image analysis.`,
-          confidence: Math.round(confidence),
-          yield: yieldPrediction,
-          mangoCount: Math.floor(yieldPrediction * 200) // Rough estimate
-        }))
-      })
-
-      pythonProcess.on('error', (error) => {
-        console.error('Failed to start Python process:', error)
-        resolve(NextResponse.json({
-          error: "Failed to start prediction process"
-        }, { status: 500 }))
-      })
-    })
-
-  } catch (error) {
-    console.error('Image prediction error:', error)
-    return NextResponse.json({
-      error: "Internal server error"
-    }, { status: 500 })
+        return resolve(
+          NextResponse.json({
+            mangoCount,
+            yield: yieldValue,
+            confidence: conf,
+            analysis: `Detected ${mangoCount} mangoes → estimated yield: ${yieldValue} tons/ha`
+          })
+        );
+      });
+    });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }

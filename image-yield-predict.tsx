@@ -59,7 +59,8 @@ export default function ImageYieldPredictor(): JSX.Element {
         count: data.count ?? 0,
         weight_kg: data.weight_kg ?? 0,
         yield_ton_per_hectare: data.yield_ton_per_hectare ?? 0,
-        avg_confidence: (data.avg_confidence ?? 0) * 100,
+        // Backend returns avg_confidence_percent (0–100), we keep it as-is
+        avg_confidence: data.avg_confidence_percent ?? 0,
         annotated_url: data.annotated_url ?? '',
       };
       setResult(mapped);

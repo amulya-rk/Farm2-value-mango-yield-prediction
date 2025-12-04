@@ -7,7 +7,6 @@ import YieldPrediction from "@/components/yield-prediction"
 import WasteRecommendation from "@/components/waste-recommendation"
 import ImageYieldPrediction from "@/components/image-yield-prediction"
 
-
 interface DashboardProps {
   user: { name: string; email: string }
   onLogout: () => void
@@ -118,7 +117,9 @@ export default function Dashboard({ user, onLogout }: DashboardProps) {
 
         {currentPage === "yield" && <YieldPrediction onBack={() => setCurrentPage("home")} />}
 
-        {currentPage === "image-yield" && <ImageYieldPrediction onBack={() => setCurrentPage("home")} />}
+        {currentPage === "image-yield" && (
+          <ImageYieldPrediction onBack={() => setCurrentPage("home")} />
+        )}
 
         {currentPage === "waste" && <WasteRecommendation onBack={() => setCurrentPage("home")} />}
       </main>
