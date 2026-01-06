@@ -1,3 +1,5 @@
+export const dynamic = "force-dynamic";
+
 import { NextRequest, NextResponse } from "next/server";
 import { spawn } from "child_process";
 import fs from "fs";
@@ -26,8 +28,8 @@ export async function POST(req: NextRequest) {
     const buffer = Buffer.from(await file.arrayBuffer());
     fs.writeFileSync(imgPath, buffer);
 
-    // Python executable inside myenv
-    const pythonExe = path.join(process.cwd(), "myenv", "Scripts", "python.exe");
+    // Use python from system PATH
+    const pythonExe = "python";
 
     const py = spawn(pythonExe, ["simple_predict.py", imgPath], {
       cwd: process.cwd(),
@@ -40,17 +42,21 @@ export async function POST(req: NextRequest) {
     py.stderr.on("data", (d) => (stderr += d.toString()));
 
     return new Promise((resolve) => {
-      py.on("close", () => {
+      py.on("close", (code) => {
         fs.unlinkSync(imgPath);
 
         // Log Python errors for debugging
         console.log("STDOUT:", stdout);   // FIX 3️⃣
         console.error("STDERR:", stderr);
 
-        if (stderr.trim() !== "") {
+        if (code !== 0) {
+          // Check for common errors to provide helpful hints
+          const isMissingModule = stderr.includes("ModuleNotFoundError");
+          const errorMsg = isMissingModule ? "Missing Python Dependency" : "Python Script Error";
+
           return resolve(
             NextResponse.json(
-              { error: "Python error", details: stderr },
+              { error: errorMsg, details: stderr },
               { status: 500 }
             )
           );
